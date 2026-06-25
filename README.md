@@ -1,6 +1,6 @@
 # chamb.dev
 
-Personal brand infrastructure built on AWS. OAM Client 02.
+Personal brand infrastructure built on AWS.
 
 chamb.dev is the public-facing writing platform for Chris Chambers. It publishes technical writing on cloud infrastructure, security engineering, and platform design. The site runs on a fully autonomous publishing pipeline: content written in the Command Center is scheduled, then automatically generated, deployed, indexed, and confirmed without any manual steps.
 
@@ -13,8 +13,6 @@ This repository is the production artifact of that platform. Every HTML file in 
 chamb.dev serves two purposes.
 
 First, it is a working portfolio. It demonstrates infrastructure that was designed, built, and run by one person: Cloudflare DNS, ACM certificates, a CloudFront distribution with a custom SPA router CloudFront Function, S3-backed static hosting, Cognito-protected admin tooling, a multi-function Lambda backend, DynamoDB persistence, EventBridge scheduling, and GitHub Actions CI/CD.
-
-Second, it is the proof-of-concept deployment for Studio OAM's publishing platform. chamb.dev is OAM Client 02. The platform that powers it is the same platform being productized for other clients. Operating it at production scale forces every assumption to be tested against reality.
 
 ---
 
@@ -178,18 +176,6 @@ The Command Center stores tokens in `localStorage` and uses PKCE OAuth flow for 
 ## Architecture diagram
 
 ![chamb.dev architecture](./chamb-dev-architecture.svg)
-
----
-
-## Studio OAM context
-
-Studio OAM is a boutique infrastructure studio building publishing platforms for practitioners who want to own their infrastructure. chamb.dev is OAM Client 02.
-
-The platform stack powering chamb.dev is the same stack being offered to clients. Running it at production scale on a live site that gets real traffic is not optional. The platform has to work before it can be sold.
-
-OAM Client 01 is Denied By Default (dbd60.com), a cybersecurity newsletter platform on the same stack with a larger feature surface: multi-tier subscriber management, Stripe billing, ElevenLabs audio generation, PDF generation, and per-issue story assembly.
-
-chamb.dev is intentionally leaner. It proves the core pipeline (write, schedule, auto-publish, index rebuild, CloudFront invalidation) works cleanly without the additional complexity of subscriber management.
 
 ---
 
