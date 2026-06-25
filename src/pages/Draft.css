@@ -1,0 +1,297 @@
+/* src/pages/Draft.css */
+
+.draft-page {
+  height: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 8px;
+}
+
+/* Fullscreen: fixed overlay covering the content area */
+.draft-page--fs {
+  position: fixed;
+  top: var(--topbar-h);
+  left: var(--sidebar-w);
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  background: var(--bg);
+  padding: 0;
+  align-items: stretch;
+}
+
+.draft-page--fs .compose-wrap {
+  max-width: none;
+  width: 100%;
+  height: 100%;
+}
+
+.draft-page--fs .compose-textarea {
+  flex: 1;
+  min-height: 0;
+}
+
+/* ── Compose shell ─────────────────────────────────────────────────────── */
+.compose-wrap {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+/* ── Title bar ─────────────────────────────────────────────────────────── */
+.compose-bar {
+  height: 36px;
+  background: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  flex-shrink: 0;
+}
+
+.compose-bar__label {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #fff;
+  letter-spacing: 0.04em;
+}
+
+.compose-bar__actions {
+  display: flex;
+  gap: 4px;
+}
+
+.compose-icon-btn {
+  width: 22px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.15);
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: #fff;
+  transition: background var(--t);
+  flex-shrink: 0;
+}
+
+.compose-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* ── Compose fields ────────────────────────────────────────────────────── */
+.compose-field {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  padding: 0 10px;
+  min-height: 38px;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.compose-field__label {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+  min-width: 52px;
+}
+
+/* Platform buttons */
+.platform-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 0;
+}
+
+.platform-btn {
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  letter-spacing: 0.03em;
+  transition: color var(--t), border-color var(--t), background var(--t);
+}
+
+.platform-btn:hover {
+  color: var(--text);
+  border-color: var(--text);
+}
+
+.platform-btn--on {
+  border-color: var(--accent);
+  background: rgba(224, 75, 42, 0.08);
+  color: var(--accent);
+}
+
+/* Subject input */
+.compose-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font-size: 13px;
+  font-family: var(--body);
+}
+
+.compose-input::placeholder {
+  color: var(--muted);
+}
+
+/* ── Body textarea ─────────────────────────────────────────────────────── */
+.compose-textarea {
+  min-height: 200px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  outline: none;
+  resize: none;
+  color: var(--text);
+  font-size: 13px;
+  font-family: var(--body);
+  line-height: 1.65;
+  padding: 12px 10px;
+}
+
+.compose-textarea::placeholder {
+  color: var(--muted);
+}
+
+/* ── Toolbar ───────────────────────────────────────────────────────────── */
+.compose-toolbar {
+  height: 44px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  flex-shrink: 0;
+}
+
+.compose-generate-btn {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  padding: 6px 14px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+  transition: background var(--t);
+}
+
+.compose-generate-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.compose-generate-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.compose-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.compose-wordcount {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.autosave-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex-shrink: 0;
+  transition: background var(--t);
+}
+
+.autosave-dot--green {
+  background: #48a848;
+}
+
+.autosave-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+/* ── Error ─────────────────────────────────────────────────────────────── */
+.compose-error {
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+  border-bottom: 1px solid var(--border);
+  background: rgba(224, 75, 42, 0.06);
+  flex-shrink: 0;
+}
+
+/* ── Generated output ──────────────────────────────────────────────────── */
+.compose-output {
+  flex-shrink: 0;
+}
+
+.output-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.output-tag {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.output-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.output-btn {
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 3px 8px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  cursor: pointer;
+  transition: color var(--t), border-color var(--t);
+}
+
+.output-btn:hover {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.output-text {
+  padding: 12px 10px;
+  font-family: var(--body);
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

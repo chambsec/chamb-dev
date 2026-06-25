@@ -1,0 +1,55 @@
+/* src/components/Sidebar.css */
+.sidebar {
+  position: fixed;
+  top: var(--topbar-h);
+  left: 0;
+  bottom: 0;
+  width: var(--sidebar-w);
+  background: var(--surface);
+  border-right: 0.5px solid var(--border);
+  overflow-y: auto;
+  z-index: 50;
+  transition: background var(--t), border-color var(--t);
+}
+
+.nav-section {
+  margin-top: 20px;
+}
+
+.nav-section-label {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 500;
+  color: var(--nav-label);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0 16px;
+  margin-bottom: 2px;
+  display: block;
+  transition: color var(--t);
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 16px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+  text-decoration: none;
+  border-left: 2px solid transparent;
+  transition: color var(--t), background var(--t), border-color var(--t);
+}
+
+.nav-item:hover {
+  color: var(--text);
+  background: var(--hover-surface);
+}
+
+.nav-item.active {
+  color: var(--text);
+  background: var(--active-surface);
+  border-left-color: var(--accent);
+}

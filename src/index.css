@@ -1,0 +1,63 @@
+/* src/index.css */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+/* Design tokens — dark default */
+:root {
+  --bg: #252420;
+  --surface: #2E2D29;
+  --border: #3A3935;
+  --text: #E8E6E0;
+  --muted: #6B6B68;
+  --accent: #E04B2A;
+  --accent-hover: #C8391D;
+  --nav-label: #555552;
+  --active-surface: rgba(255, 255, 255, 0.05);
+  --hover-surface: rgba(255, 255, 255, 0.03);
+
+  --topbar-h: 44px;
+  --sidebar-w: 172px;
+
+  --mono: 'JetBrains Mono', monospace;
+  --body: 'Inter', sans-serif;
+
+  --t: 0.2s ease;
+}
+
+[data-theme="light"] {
+  --bg: #F5F4F0;
+  --surface: #ECEAE4;
+  --border: #D4D2CC;
+  --text: #1A1916;
+  --muted: #7A7A76;
+  --accent: #C8391D;
+  --accent-hover: #A82E16;
+  --nav-label: #888884;
+  --active-surface: rgba(0, 0, 0, 0.05);
+  --hover-surface: rgba(0, 0, 0, 0.02);
+}
+
+/* Reset */
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+button, input, textarea, select {
+  border-radius: 0;
+  font: inherit;
+}
+
+html, body, #root {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--body);
+  font-size: 14px;
+  line-height: 1.5;
+  transition: background var(--t), color var(--t);
+}

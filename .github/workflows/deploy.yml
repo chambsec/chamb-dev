@@ -1,0 +1,41 @@
+name: Deploy
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Sync writing directory to S3
+        run: |
+          aws s3 sync writing/ s3://${{ secrets.S3_BUCKET }}/writing/ \
+            --delete \
+            --region us-east-1
+
+      - name: Sync root HTML files to S3
+        run: |
+          aws s3 cp index.html s3://${{ secrets.S3_BUCKET }}/index.html \
+            --region us-east-1
+
+      - name: Invalidate CloudFront
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id ${{ secrets.CF_DISTRIBUTION_ID }} \
+            --paths "/writing/*" "/index.html" \
+            --region us-east-1

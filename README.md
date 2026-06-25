@@ -183,15 +183,40 @@ The Command Center stores tokens in `localStorage` and uses PKCE OAuth flow for 
 
 ```
 chamb-dev/
-├── writing/                 # Generated post HTML files (committed by Lambda)
-├── index.html               # Writing index, rebuilt by cc-index-generator
-├── src/                     # Command Center React app source
-│   ├── components/
-│   ├── pages/
-│   └── main.jsx
+├── lambda/
+│   ├── cc-content-publisher/    # Autonomous publish pipeline core
+│   │   ├── index.py
+│   │   ├── test_index.py
+│   │   └── requirements.txt
+│   ├── cc-index-generator/      # Rebuilds writing/index.html after each publish
+│   │   ├── index.py
+│   │   ├── test_index.py
+│   │   └── requirements.txt
+│   └── cc-index-updater/        # Removes a post card from the index on delete
+│       ├── index.py
+│       └── requirements.txt
+├── infra/
+│   ├── cc-foundation.yml        # S3 + CloudFront + Cognito + API Gateway
+│   ├── cc-api.yml               # Lambda functions + DynamoDB + EventBridge
+│   ├── cc-spa-router.js         # CloudFront Function for /command SPA routing
+│   ├── deploy.ps1               # Build React app and sync to S3
+│   └── update-spa-router.ps1    # Publish updated CloudFront Function
+├── src/                         # Command Center React app (React + Vite)
+│   ├── components/              # AuthGate, Layout, Sidebar, Topbar
+│   ├── pages/                   # Dashboard, Draft, Tracker, Content, Analytics, etc.
+│   ├── hooks/                   # useTheme
+│   ├── lib/                     # api.ts (authenticated fetch wrapper)
+│   ├── App.tsx
+│   └── main.tsx
+├── writing/                     # Generated post HTML files (committed by Lambda)
+├── index.html                   # Writing index, rebuilt by cc-index-generator
 ├── .github/
 │   └── workflows/
-│       └── deploy.yml       # S3 sync + CloudFront invalidation on push to main
+│       └── deploy.yml           # S3 sync + CloudFront invalidation on push to main
+├── package.json
+├── vite.config.ts
+├── tsconfig.json
+├── .env.example
 ├── README.md
 └── CHANGELOG.md
 ```

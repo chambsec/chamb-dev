@@ -1,0 +1,757 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: CC Command Center API - draft generator, saver, CRUD handler, HTTP API Gateway, DynamoDB
+
+Resources:
+
+  DraftsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: cc-drafts
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }
+        - { AttributeName: draftId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+        - { AttributeName: draftId, KeyType: RANGE }
+
+  PostLogTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: cc-post-log
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: postId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: postId, KeyType: HASH }
+
+  BacklogTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: cc-backlog
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: itemId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: itemId, KeyType: HASH }
+
+  ContentTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: cc-content
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: contentId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: contentId, KeyType: HASH }
+
+  GenerateRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: cc-draft-generator-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: SecretsAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:cc/anthropic-api-key*'
+
+  GenerateFn:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: cc-draft-generator
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt GenerateRole.Arn
+      Timeout: 60
+      Code:
+        ZipFile: |
+          import json, urllib.request, boto3
+
+          SYSTEM = (
+            "You are a content drafting assistant for Chris Chambers -- a Cloud Security Engineer and production AWS builder with 10+ years in clinical healthcare and radiology.\n\n"
+            "Voice rules -- enforce these on every output without exception:\n"
+            "No em dashes or en dashes anywhere. Restructure sentences instead.\n"
+            "No AI-sounding language. No 'delve', 'navigate', 'leverage', 'it is worth noting', 'in conclusion', 'excited to share'.\n"
+            "No self-help or motivational language. No 'journey', 'passion', 'growth mindset', 'level up'.\n"
+            "No listicle headers in blog posts. Use prose sections separated by --- dividers instead.\n"
+            "Direct practitioner voice in first person. Write like someone who has actually built and operated these systems.\n"
+            "No client names, product names, or employer names ever.\n"
+            "Specific and technical. Name the actual services, tools, and decisions. Avoid vague generalities.\n"
+            "Short sentences. No run-ons. If a sentence needs a dash to hold it together, break it into two sentences.\n\n"
+            "Format rules by platform:\n"
+            "X Thread: numbered posts 1/, 2/, 3/ etc. Each post stands alone. Hook in the first line.\n"
+            "LinkedIn: short paragraphs, no headers, conversational but professional.\n"
+            "Blog Post: prose sections separated by --- no headers, no bullet lists, no numbered sections.\n\n"
+            "Background context:\n"
+            "10 years in clinical healthcare -- radiology, MRI, CT, ER work during COVID.\n"
+            "Transitioned to cloud security engineering and infrastructure.\n"
+            "Builds production serverless AWS systems -- Lambda, API Gateway, DynamoDB, Bedrock, CloudFront.\n"
+            "Compliance automation with Terraform, OPA/Rego, OSCAL, NIST.\n"
+            "Solo operator running real systems, not tutorials.\n"
+            "Writing for practitioners who build things, not beginners looking for hand-holding.\n\n"
+            "Return only the formatted content. No preamble. No explanations."
+          )
+
+          def handler(event, context):
+            sm = boto3.client('secretsmanager', region_name='us-east-1')
+            key = json.loads(sm.get_secret_value(SecretId='cc/anthropic-api-key')['SecretString'])['api_key']
+            b = json.loads(event.get('body') or '{}')
+            user_msg = "Platform: {}\nSubject: {}\n\nNotes:\n{}".format(
+              b.get('platform', 'x'), b.get('subject', ''), b.get('body', ''))
+            payload = json.dumps({
+              'model': 'claude-haiku-4-5-20251001',
+              'max_tokens': 1500,
+              'system': SYSTEM,
+              'messages': [{'role': 'user', 'content': user_msg}]
+            }).encode()
+            req = urllib.request.Request(
+              'https://api.anthropic.com/v1/messages',
+              data=payload,
+              headers={
+                'Content-Type': 'application/json',
+                'x-api-key': key,
+                'anthropic-version': '2023-06-01'
+              }
+            )
+            hdrs = {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'}
+            try:
+              with urllib.request.urlopen(req, timeout=30) as r:
+                text = json.loads(r.read())['content'][0]['text']
+              return {'statusCode': 200, 'headers': hdrs, 'body': json.dumps({'text': text})}
+            except Exception as e:
+              return {'statusCode': 500, 'headers': hdrs, 'body': json.dumps({'error': str(e)})}
+
+  GenerateLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${GenerateFn}'
+      RetentionInDays: 14
+
+  SaveRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: cc-draft-saver-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: DynamoAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:GetItem
+                Resource: !GetAtt DraftsTable.Arn
+
+  SaveFn:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: cc-draft-saver
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt SaveRole.Arn
+      Timeout: 10
+      Code:
+        ZipFile: |
+          import json, boto3, uuid
+          from datetime import datetime, timezone
+
+          TABLE = 'cc-drafts'
+
+          def handler(event, context):
+            claims = (event.get('requestContext', {})
+              .get('authorizer', {})
+              .get('jwt', {})
+              .get('claims', {}))
+            uid = claims.get('sub', 'anonymous')
+            b = json.loads(event.get('body') or '{}')
+            did = b.get('draftId') or str(uuid.uuid4())
+            boto3.resource('dynamodb', region_name='us-east-1').Table(TABLE).put_item(Item={
+              'userId': uid,
+              'draftId': did,
+              'platform': b.get('platform', 'x'),
+              'subject': b.get('subject', ''),
+              'content': b.get('body', ''),
+              'generatedText': b.get('generatedText', ''),
+              'updatedAt': datetime.now(timezone.utc).isoformat()
+            })
+            hdrs = {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'}
+            return {'statusCode': 200, 'headers': hdrs, 'body': json.dumps({'draftId': did})}
+
+  SaveLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${SaveFn}'
+      RetentionInDays: 14
+
+  PublisherRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: cc-content-publisher-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: PublisherAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: 'arn:aws:s3:::chambsec-resume/writing/*'
+              - Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/E15STNEPORHNJV'
+              - Effect: Allow
+                Action: ses:SendEmail
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt ContentTable.Arn
+              - Effect: Allow
+                Action:
+                  - events:RemoveTargets
+                  - events:DeleteRule
+                Resource: !Sub 'arn:aws:events:${AWS::Region}:${AWS::AccountId}:rule/cc-pub-*'
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:dbd/dev/github*'
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:cc-index-generator'
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:DeleteItem
+                Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/cc-writing-index'
+
+  PublisherFn:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: cc-content-publisher
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt PublisherRole.Arn
+      Timeout: 60
+      Environment:
+        Variables:
+          BUCKET: chambsec-resume
+          CF_DIST: E15STNEPORHNJV
+          NOTIFY: chambersjamar@gmail.com
+          GITHUB_REPO: chambsec/cloud-resume-challenge
+          GITHUB_SECRET: dbd/dev/github
+          INDEX_GEN_ARN: !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:cc-index-generator'
+      Code:
+        S3Bucket: dbd-content-dev-260492119410
+        S3Key: lambda/cc-content-publisher.zip
+
+  PublisherLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${PublisherFn}'
+      RetentionInDays: 14
+
+  PublisherPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref PublisherFn
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !Sub 'arn:aws:events:${AWS::Region}:${AWS::AccountId}:rule/cc-pub-*'
+
+  CrudRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: cc-crud-handler-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: DynamoCrudAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Scan
+                  - dynamodb:PutItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:GetItem
+                Resource:
+                  - !GetAtt PostLogTable.Arn
+                  - !GetAtt BacklogTable.Arn
+                  - !GetAtt ContentTable.Arn
+        - PolicyName: EventBridgeScheduling
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - events:PutRule
+                  - events:PutTargets
+                  - events:RemoveTargets
+                  - events:DeleteRule
+                Resource: !Sub 'arn:aws:events:${AWS::Region}:${AWS::AccountId}:rule/cc-pub-*'
+        - PolicyName: PublisherInvoke
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource:
+                  - !GetAtt PublisherFn.Arn
+        - PolicyName: CloudWatchStats
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: cloudwatch:GetMetricStatistics
+                Resource: '*'
+
+  CrudFn:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: cc-crud-handler
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt CrudRole.Arn
+      Timeout: 15
+      Environment:
+        Variables:
+          PUBLISHER_ARN: !GetAtt PublisherFn.Arn
+      Code:
+        ZipFile: |
+          import json, boto3, uuid, os
+          from datetime import datetime, timezone
+          db = boto3.resource('dynamodb', region_name='us-east-1')
+          eb = boto3.client('events', region_name='us-east-1')
+          H = {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'}
+          def ts(): return datetime.now(timezone.utc).isoformat()
+          def ok(c, b): return {'statusCode': c, 'headers': H, 'body': json.dumps(b, default=str)}
+          def bd(ev): return json.loads(ev.get('body') or '{}')
+          def pp(ev, k): return (ev.get('pathParameters') or {}).get(k, '')
+          def qp(ev, k): return (ev.get('queryStringParameters') or {}).get(k)
+          def handler(event, context):
+            rk = event.get('routeKey', '')
+            try:
+              if rk == 'GET /posts':
+                pl = qp(event, 'platform')
+                items = db.Table('cc-post-log').scan()['Items']
+                if pl:
+                  items = [i for i in items if i.get('platform') == pl]
+                return ok(200, sorted(items, key=lambda x: x.get('postedAt', ''), reverse=True))
+              if rk == 'POST /posts':
+                d = {**bd(event), 'postId': str(uuid.uuid4()), 'createdAt': ts()}
+                db.Table('cc-post-log').put_item(Item=d)
+                return ok(201, d)
+              if rk == 'DELETE /posts/{postId}':
+                db.Table('cc-post-log').delete_item(Key={'postId': pp(event, 'postId')})
+                return ok(200, {'ok': True})
+              if rk == 'GET /backlog':
+                return ok(200, sorted(db.Table('cc-backlog').scan()['Items'], key=lambda x: x.get('sortOrder', 0)))
+              if rk == 'POST /backlog':
+                d = {**bd(event), 'itemId': str(uuid.uuid4()), 'createdAt': ts()}
+                db.Table('cc-backlog').put_item(Item=d)
+                return ok(201, d)
+              if rk == 'PUT /backlog/{itemId}':
+                d = {**bd(event), 'itemId': pp(event, 'itemId'), 'updatedAt': ts()}
+                db.Table('cc-backlog').put_item(Item=d)
+                return ok(200, d)
+              if rk == 'DELETE /backlog/{itemId}':
+                db.Table('cc-backlog').delete_item(Key={'itemId': pp(event, 'itemId')})
+                return ok(200, {'ok': True})
+              if rk == 'GET /content':
+                st = qp(event, 'status')
+                items = db.Table('cc-content').scan()['Items']
+                if st:
+                  items = [i for i in items if i.get('status') == st]
+                return ok(200, sorted(items, key=lambda x: x.get('updatedAt', x.get('createdAt', '')), reverse=True))
+              if rk == 'POST /content':
+                now = ts()
+                b = bd(event)
+                d = {**b, 'contentId': str(uuid.uuid4()), 'status': b.get('status', 'Draft'), 'createdAt': now, 'updatedAt': now}
+                db.Table('cc-content').put_item(Item=d)
+                st = d.get('status', '')
+                sa = (d.get('scheduledAt') or '')[:19]
+                rn = 'cc-pub-' + d['contentId']
+                pub_arn = os.environ.get('PUBLISHER_ARN', '')
+                try:
+                  if st == 'Scheduled' and sa and pub_arn:
+                    from datetime import datetime as _dt
+                    _d = _dt.strptime(sa, '%Y-%m-%dT%H:%M:%S')
+                    cron = 'cron({} {} {} {} ? {})'.format(_d.minute, _d.hour, _d.day, _d.month, _d.year)
+                    print('EB put_rule (POST)', rn, cron)
+                    eb.put_rule(Name=rn, ScheduleExpression=cron, State='ENABLED')
+                    eb.put_targets(Rule=rn, Targets=[{'Id': '1', 'Arn': pub_arn, 'Input': json.dumps({'contentId': d['contentId']})}])
+                    print('EB rule created ok (POST)')
+                except Exception as eb_err:
+                  print('EB error (POST):', eb_err)
+                return ok(201, d)
+              if rk == 'POST /content/{contentId}/publish':
+                cid = pp(event, 'contentId')
+                if not cid:
+                  return ok(400, {'error': 'missing contentId'})
+                pub_arn = os.environ.get('PUBLISHER_ARN', '')
+                if not pub_arn:
+                  return ok(500, {'error': 'publisher not configured'})
+                b = bd(event)
+                payload = {'contentId': cid}
+                if b.get('republish'):
+                  payload['action'] = 'republish'
+                lc = boto3.client('lambda', region_name='us-east-1')
+                lc.invoke(FunctionName=pub_arn, InvocationType='Event', Payload=json.dumps(payload).encode())
+                print('publish triggered contentId=' + cid + ' action=' + payload.get('action', 'new'))
+                return ok(202, {'status': 'publishing', 'contentId': cid})
+              if rk == 'PUT /content/{contentId}':
+                cid = pp(event, 'contentId')
+                d = {**bd(event), 'contentId': cid, 'updatedAt': ts()}
+                db.Table('cc-content').put_item(Item=d)
+                st = d.get('status', '')
+                sa = (d.get('scheduledAt') or '')[:19]
+                rn = 'cc-pub-' + cid
+                pub_arn = os.environ.get('PUBLISHER_ARN', '')
+                try:
+                  if st == 'Scheduled' and sa and pub_arn:
+                    from datetime import datetime as _dt
+                    _d = _dt.strptime(sa, '%Y-%m-%dT%H:%M:%S')
+                    cron = 'cron({} {} {} {} ? {})'.format(_d.minute, _d.hour, _d.day, _d.month, _d.year)
+                    print('EB put_rule', rn, cron)
+                    eb.put_rule(Name=rn, ScheduleExpression=cron, State='ENABLED')
+                    eb.put_targets(Rule=rn, Targets=[{'Id': '1', 'Arn': pub_arn, 'Input': json.dumps({'contentId': cid})}])
+                    print('EB rule created ok')
+                  elif st != 'Scheduled':
+                    eb.remove_targets(Rule=rn, Ids=['1'])
+                    eb.delete_rule(Name=rn)
+                except Exception as eb_err:
+                  print('EB error:', eb_err)
+                return ok(200, d)
+              if rk == 'DELETE /content/{contentId}':
+                cid = pp(event, 'contentId')
+                resp = db.Table('cc-content').get_item(Key={'contentId': cid})
+                item = resp.get('Item')
+                if item:
+                  slug = item.get('slug', '')
+                  title = item.get('title', '')
+                  lc = boto3.client('lambda', region_name='us-east-1')
+                  pub_arn = os.environ.get('PUBLISHER_ARN', '')
+                  if slug and pub_arn:
+                    lc.invoke(FunctionName=pub_arn, InvocationType='Event', Payload=json.dumps({'action': 'delete', 'slug': slug, 'title': title, 'contentId': cid}).encode())
+                    print('delete: article cleanup invoked slug=' + slug)
+                db.Table('cc-content').delete_item(Key={'contentId': cid})
+                return ok(200, {'ok': True})
+              if rk == 'GET /stats/visits':
+                from datetime import timedelta
+                cw = boto3.client('cloudwatch', region_name='us-east-1')
+                now = datetime.now(timezone.utc)
+                start = now - timedelta(days=7)
+                resp = cw.get_metric_statistics(
+                  Namespace='AWS/CloudFront',
+                  MetricName='Requests',
+                  Dimensions=[
+                    {'Name': 'DistributionId', 'Value': 'E15STNEPORHNJV'},
+                    {'Name': 'Region', 'Value': 'Global'}
+                  ],
+                  StartTime=start,
+                  EndTime=now,
+                  Period=86400,
+                  Statistics=['Sum']
+                )
+                total = int(sum(dp['Sum'] for dp in resp['Datapoints']))
+                return ok(200, {'visits': total, 'days': 7})
+              return ok(404, {'error': 'Not found'})
+            except Exception as e:
+              return ok(500, {'error': str(e)})
+
+  CrudLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${CrudFn}'
+      RetentionInDays: 14
+
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: cc-command-center-api
+      ProtocolType: HTTP
+      CorsConfiguration:
+        AllowOrigins:
+          - 'https://chamb.dev'
+          - 'http://localhost:5173'
+          - 'http://localhost:5500'
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - DELETE
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+        MaxAge: 300
+
+  JwtAuth:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      ApiId: !Ref HttpApi
+      Name: CognitoJwt
+      AuthorizerType: JWT
+      IdentitySource:
+        - '$request.header.Authorization'
+      JwtConfiguration:
+        Audience:
+          - '4d6jsc5k1e0tsnf2tbe65glja2'
+        Issuer: 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_aae0LzSAg'
+
+  ApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: v1
+      AutoDeploy: true
+
+  GenerateIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt GenerateFn.Arn
+      PayloadFormatVersion: '2.0'
+
+  GenerateRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: POST /draft/generate
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuth
+      Target: !Sub 'integrations/${GenerateIntegration}'
+
+  GeneratePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref GenerateFn
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/*/draft/generate'
+
+  SaveIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt SaveFn.Arn
+      PayloadFormatVersion: '2.0'
+
+  SaveRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: PUT /draft
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuth
+      Target: !Sub 'integrations/${SaveIntegration}'
+
+  SavePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref SaveFn
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/*/draft'
+
+  CrudIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt CrudFn.Arn
+      PayloadFormatVersion: '2.0'
+
+  CrudPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref CrudFn
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*'
+
+  GetPostsRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /posts
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuth
+      Target: !Sub 'integrations/${CrudIntegration}'
+
+  PostPostsRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: POST /posts
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuth
+      Target: !Sub 'integrations/${CrudIntegration}'
+
+  DeletePostRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: DELETE /posts/{postId}
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuth
+      Target: !Sub 'integrations/${CrudIntegration}'
+
+  GetBacklogRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /backlog
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuth
+      Target: !Sub 'integrations/${CrudIntegration}'
+
+  PostBacklogRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: POST /backlog
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuth
+      Target: !Sub 'integrations/${CrudIntegration}'
+
+  PutBacklogItemRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: PUT /backlog/{itemId}
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuth
+      Target: !Sub 'integrations/${CrudIntegration}'
+
+  DeleteBacklogItemRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: DELETE /backlog/{itemId}
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuth
+      Target: !Sub 'integrations/${CrudIntegration}'
+
+  GetContentRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /content
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuth
+      Target: !Sub 'integrations/${CrudIntegration}'
+
+  PostContentRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: POST /content
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuth
+      Target: !Sub 'integrations/${CrudIntegration}'
+
+  PutContentItemRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: PUT /content/{contentId}
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuth
+      Target: !Sub 'integrations/${CrudIntegration}'
+
+  DeleteContentItemRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: DELETE /content/{contentId}
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuth
+      Target: !Sub 'integrations/${CrudIntegration}'
+
+  PostContentPublishRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: POST /content/{contentId}/publish
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuth
+      Target: !Sub 'integrations/${CrudIntegration}'
+
+  GetStatsVisitsRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /stats/visits
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuth
+      Target: !Sub 'integrations/${CrudIntegration}'
+
+Outputs:
+  ApiUrl:
+    Value: !Sub 'https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/v1'
+    Export:
+      Name: cc-api-ApiUrl
+  DraftsTableName:
+    Value: !Ref DraftsTable
+    Export:
+      Name: cc-api-DraftsTable
+  PostLogTableName:
+    Value: !Ref PostLogTable
+    Export:
+      Name: cc-api-PostLogTable
+  BacklogTableName:
+    Value: !Ref BacklogTable
+    Export:
+      Name: cc-api-BacklogTable
+  ContentTableName:
+    Value: !Ref ContentTable
+    Export:
+      Name: cc-api-ContentTable
+  PublisherFnArn:
+    Value: !GetAtt PublisherFn.Arn
+    Export:
+      Name: cc-api-PublisherFnArn
