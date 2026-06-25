@@ -177,7 +177,7 @@ The Command Center stores tokens in `localStorage` and uses PKCE OAuth flow for 
 
 ## Architecture diagram
 
-`architecture.svg` (add after first export from draw.io or equivalent)
+![chamb.dev architecture](./chamb-dev-architecture.svg)
 
 ---
 
