@@ -248,3 +248,4 @@ To bootstrap infrastructure from scratch:
 3. Update Cloudflare DNS CNAME to point to the CloudFront distribution domain.
 4. Store the GitHub token and Anthropic API key in Secrets Manager.
 5. Push to `main` to trigger the first GitHub Actions deploy.
+
